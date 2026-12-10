@@ -121,6 +121,7 @@ class Tools(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg/ffprobe required")
 class CloudVoice(unittest.TestCase):
+    os.environ["VIDFLOW_RETRY_WAIT"] = "0"
     PHRASE = "I AM THE SPEAKER AND I CONSENT"
 
     @classmethod
@@ -184,6 +185,44 @@ class CloudVoice(unittest.TestCase):
             self.assertFalse((self.tmp / "stale.wav").exists())
         finally:
             for k in (*env, "FAKE_BAD_RUN_ID"):
+                os.environ.pop(k, None)
+
+    def _fake_env(self):
+        fake = self.tmp / "kaggle"
+        fake.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{ROOT / "tests" / "fake_kaggle.py"}" "$@"\n')
+        fake.chmod(0o755)
+        (self.tmp / "state2.json").unlink(missing_ok=True)
+        return {"KAGGLE_BIN": str(fake), "FAKE_KAGGLE_STATE": str(self.tmp / "state2.json")}
+
+    def test_network_errors_and_queue_are_not_failures(self):
+        self.assertEqual(self.init("p_net.json", self.PHRASE), 0)
+        env = {**self._fake_env(), "FAKE_NET_ERRORS": "3", "FAKE_QUEUED": "2"}
+        os.environ.update(env)
+        try:
+            out = self.tmp / "net.wav"
+            rc = cli_main(["cloud-voice", "run", "--profile", str(self.tmp / "p_net.json"), "--script",
+                           str(self.tmp / "script.txt"), "--kaggle-user", "someone", "--poll-seconds", "0",
+                           "--output", str(out)])
+            self.assertEqual(rc, 0)
+            self.assertTrue(out.exists())
+        finally:
+            for k in env:
+                os.environ.pop(k, None)
+
+    def test_queue_limit_removes_queued_kernel(self):
+        self.assertEqual(self.init("p_q.json", self.PHRASE), 0)
+        env = {**self._fake_env(), "FAKE_QUEUED": "9999"}
+        os.environ.update(env)
+        try:
+            rc = cli_main(["cloud-voice", "run", "--profile", str(self.tmp / "p_q.json"), "--script",
+                           str(self.tmp / "script.txt"), "--kaggle-user", "someone", "--poll-seconds", "0",
+                           "--max-queue-minutes", "0", "--output", str(self.tmp / "q.wav")])
+            self.assertEqual(rc, 1)
+            self.assertFalse((self.tmp / "q.wav").exists())
+            calls = json.loads((self.tmp / "state2.json").read_text())["calls"]
+            self.assertIn(["kernels", "delete"], calls)          # the queued kernel was removed
+        finally:
+            for k in env:
                 os.environ.pop(k, None)
 
     def test_text_rules(self):

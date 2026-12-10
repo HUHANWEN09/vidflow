@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.2 (2026-12-10)
+Found by running v0.1.1 from a clean environment.
+- cloud-voice: transient network/proxy errors are retried instead of being treated as a failed run (also for upload calls); strict parsing of kernel status; clear message when GPU session slots are full; a queued kernel is deleted when a run is abandoned or exceeds `--max-queue-minutes` (default 90); a leftover queued kernel from an earlier run is removed before submitting; GPU type defaults to `NvidiaTeslaT4` (`--accelerator`).
+- Packaging: `pip install ".[cloud]"` installs the kaggle CLI plus `six` (the kaggle package imports it but does not always declare it).
+- Docs: how to configure the Kaggle token (`KAGGLE_API_TOKEN` or `~/.kaggle/access_token`); measured queue times; honest GPU-verification status.
+- Examples: `examples/pipeline.sh` chains every tool into one 10-second synthetic film; tests 13 → 15.
+
 ## v0.1.1 (2026-12-10)
 - README: real repository address in the install instructions. No code changes.
 

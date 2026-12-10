@@ -145,13 +145,25 @@ def split_text(text, max_units=120):
 
 
 # ------------------------------------------------------------------ kaggle
+def STATUS_LINE_MISSING(args, text):
+    """`kaggle ... status` prints network errors but exits 0, so a missing status line also counts as a failure."""
+    return args[:2] in (("kernels", "status"), ("datasets", "status")) and not (
+        STATUS.search(text) or text.strip().splitlines()[-1:] == ["ready"] or "not found" in text.lower())
+
+
 class Kaggle:
     def __init__(self, user):
         self.bin = os.environ.get("KAGGLE_BIN") or shutil.which("kaggle") or "kaggle"
         self.user = user
+        self.retry_wait = float(os.environ.get("VIDFLOW_RETRY_WAIT", "10"))
 
     def __call__(self, *args, check=True):
-        r = subprocess.run([self.bin, *args], capture_output=True, text=True)
+        for attempt in range(6):          # transient proxy / network errors are retried, real errors are not
+            r = subprocess.run([self.bin, *args], capture_output=True, text=True)
+            text = r.stdout + r.stderr
+            if not (r.returncode or STATUS_LINE_MISSING(args, text)) or not NET.search(text) or attempt == 5:
+                break
+            time.sleep(self.retry_wait)
         if check and r.returncode:
             raise Fail("kaggle " + " ".join(args[:2]) + " 失败 / failed: " + (r.stderr or r.stdout)[-600:])
         return (r.stdout + r.stderr).strip()
@@ -197,6 +209,60 @@ def wait_dataset(kg, slug, tries=90):
             return
         time.sleep(10)
     raise Fail("云端数据集 15 分钟未就绪 / dataset not ready after 15 min: " + slug)
+
+
+STATUS = re.compile(r'has status "KernelWorkerStatus\.(\w+)"', re.I)
+NET = re.compile(r"max retries|proxyerror|sslerror|connectionpool|timed out|connection (reset|refused|aborted)"
+                 r"|temporary failure|name resolution|bad gateway|\b50[234]\b", re.I)
+
+
+def wait_kernel(kg, kn, args):
+    """Poll until COMPLETE. Network hiccups are retried; only a real ERROR/CANCEL state fails the run."""
+    start, last, queued_since, net_since, unknown = time.time(), "", None, None, 0
+    warned_q = 0
+    while time.time() - start < CLOUD_CAP + args.max_queue_minutes * 60 + 600:
+        time.sleep(args.poll_seconds)
+        raw = kg("kernels", "status", kn, check=False)
+        m = STATUS.search(raw)
+        if not m:
+            if not raw or NET.search(raw):
+                net_since = net_since or time.time()
+                if time.time() - net_since > 180 and int(time.time() - net_since) % 600 < args.poll_seconds + 1:
+                    say("本机连不上 Kaggle（网络/代理问题），云端任务可能仍在进行，继续重试 / cannot reach Kaggle, still retrying")
+            else:
+                unknown += 1
+                if unknown >= 10:
+                    raise Fail("无法识别 kaggle 状态输出 / unrecognised status output: " + raw[-300:])
+            continue
+        net_since, unknown = None, 0
+        state = m.group(1).upper()
+        if state != last:
+            say(f"{int(time.time() - start)} 秒：{state}")
+            last = state
+        if state == "COMPLETE":
+            return
+        if state == "ERROR" or state.startswith("CANCEL"):
+            raise Fail("云端任务失败 / kernel failed: " + state)
+        if state == "QUEUED":
+            queued_since = queued_since or time.time()
+            waited = (time.time() - queued_since) / 60
+            if waited >= 10 * (warned_q + 1):
+                warned_q += 1
+                say(f"已在 Kaggle GPU 队列里排了 {waited:.0f} 分钟（Kaggle 决定何时开跑；不要重复提交、不要换号）")
+            if waited > args.max_queue_minutes:
+                raise Fail(f"排队超过 {args.max_queue_minutes} 分钟，已放弃（会删除排队中的云端任务）/ queue limit exceeded")
+        else:
+            queued_since = None
+    raise Fail("云端任务超时 / timed out")
+
+
+def abandon(kg, kn, ds, args):
+    """After a failed or interrupted run: a still-queued kernel would hold a GPU slot, so remove it."""
+    st = STATUS.search(kg("kernels", "status", kn, check=False))
+    if st and st.group(1).upper() == "QUEUED":
+        kg("kernels", "delete", kn, "-y", check=False)
+        say("已删除仍在排队的云端任务，避免占着 GPU 名额 / removed the queued kernel")
+    say(f"云端可能还留有你的私密数据集 {ds}（含参考音和文案）；需要时用 --cleanup 重跑，或 `kaggle datasets delete {ds}` 手动删除")
 
 
 def cmd_run(args):
@@ -257,6 +323,11 @@ def run_cloud(kg, user, job, jdir, kdir, work, args):
         fcntl.flock(lock, fcntl.LOCK_EX)         # one run at a time on this machine
     except ImportError:
         pass
+    old = STATUS.search(kg("kernels", "status", kn, check=False))
+    if old and old.group(1).upper() == "QUEUED":     # we hold the local lock, so this is a leftover of an earlier run
+        kg("kernels", "delete", kn, "-y", check=False)
+        say("发现上次遗留、仍在排队的同名云端任务，已删除 / removed a leftover queued kernel from an earlier run")
+        time.sleep(10)
     say("上传私密数据集（含你的参考音和文案）/ uploading private dataset")
     if "ready" in kg("datasets", "status", ds, check=False):
         kg("datasets", "version", "-p", str(jdir), "-m", time.strftime("%Y%m%d-%H%M%S"), "-d")
@@ -264,24 +335,23 @@ def run_cloud(kg, user, job, jdir, kdir, work, args):
         kg("datasets", "create", "-p", str(jdir))
     time.sleep(args.poll_seconds)
     wait_dataset(kg, ds)
-    out = kg("kernels", "push", "-p", str(kdir), "-t", str(CLOUD_CAP))
+    push = ["kernels", "push", "-p", str(kdir), "-t", str(CLOUD_CAP)]
+    if args.accelerator:
+        push += ["--accelerator", args.accelerator]       # newer kaggle CLIs; pins the GPU type instead of "whatever is default"
+    out = kg(*push, check=False)
+    if args.accelerator and "unrecognized arguments" in out.lower():     # older kaggle CLI without --accelerator
+        out = kg(*push[:-2], check=False)
     if "successfully pushed" not in out.lower():     # quota exhaustion etc. may still exit 0
+        if "maximum batch gpu session count" in out.lower():
+            raise Fail("你的 Kaggle 账号 GPU 名额被占满（可能有旧任务还在排队/运行）。先用 `kaggle kernels list --mine` "
+                       "查看并停掉旧任务 / GPU session slots are full; stop old kernels first")
         raise Fail("云端任务没有启动 / kernel did not start: " + out[-400:])
-    say("云端 GPU 任务已启动，等待完成 / kernel started")
-    start, last = time.time(), ""
-    while time.time() - start < CLOUD_CAP + 600:
-        time.sleep(args.poll_seconds)
-        st = (kg("kernels", "status", kn, check=False).splitlines() or [""])[-1]
-        if st != last:
-            say(f"{int(time.time() - start)} 秒：{st}")
-            last = st
-        low = st.lower()
-        if "complete" in low:
-            break
-        if "error" in low or "cancel" in low:
-            raise Fail("云端任务失败 / kernel failed: " + st)
-    else:
-        raise Fail("云端任务超时 / timed out")
+    say("云端 GPU 任务已启动，等待完成（排队时间由 Kaggle 决定，可能很久）/ kernel started; queue time is up to Kaggle")
+    try:
+        wait_kernel(kg, kn, args)
+    except BaseException:
+        abandon(kg, kn, ds, args)
+        raise
     got = work / "got"
     kg("kernels", "output", kn, "-p", str(got))
     sf = got / "out" / "summary.json"
@@ -315,6 +385,8 @@ def add_arguments(ap):
     r.add_argument("--dry-run", action="store_true", help="只生成任务文件并打印计划，不联网、不上传")
     r.add_argument("--workdir", help="保留任务文件的目录（需不存在）")
     r.add_argument("--cleanup", action="store_true", help="成功后请求删除云端的任务和数据集")
+    r.add_argument("--accelerator", default="NvidiaTeslaT4", help="GPU 类型（kaggle kernels push --accelerator），默认 NvidiaTeslaT4；填空字符串则交给 Kaggle 默认")
+    r.add_argument("--max-queue-minutes", type=int, default=90, help="在 Kaggle GPU 队列里最多等多久，超过就放弃并删除排队任务（默认 90）")
     r.add_argument("--poll-seconds", type=int, default=20, help=argparse_suppress())
 
 

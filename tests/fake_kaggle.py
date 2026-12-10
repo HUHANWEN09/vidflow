@@ -30,9 +30,21 @@ if args[:2] in (["datasets", "create"], ["datasets", "version"]):
 elif args[:2] == ["datasets", "status"]:
     print("ready" if st.get("has_dataset") else "404 Not Found")
 elif args[:2] == ["kernels", "push"]:
+    st["pushed"] = True
+    st["net_left"] = int(os.environ.get("FAKE_NET_ERRORS", "0"))
+    st["queued_left"] = int(os.environ.get("FAKE_QUEUED", "0"))
     print("Kernel version 1 successfully pushed.")
 elif args[:2] == ["kernels", "status"]:
-    print('user/vidflow-voice-run has status "KernelWorkerStatus.COMPLETE"')
+    if not st.get("pushed"):
+        print("404 Not Found")
+    elif st["net_left"] > 0:
+        st["net_left"] -= 1
+        print("requests.exceptions.ProxyError: HTTPSConnectionPool(host='api.kaggle.com'): Max retries exceeded")
+    elif st["queued_left"] > 0:
+        st["queued_left"] -= 1
+        print('user/vidflow-voice-run has status "KernelWorkerStatus.QUEUED"')
+    else:
+        print('user/vidflow-voice-run has status "KernelWorkerStatus.COMPLETE"')
 elif args[:2] == ["kernels", "output"]:
     out = Path(flag("-p")) / "out"
     out.mkdir(parents=True, exist_ok=True)
@@ -43,5 +55,7 @@ elif args[:2] == ["kernels", "output"]:
     rid = "wrong" if os.environ.get("FAKE_BAD_RUN_ID") else st["run_id"]
     (out / "summary.json").write_text(json.dumps({"ok": True, "run_id": rid, "duration": 2.0}))
 elif args[:2] in (["kernels", "delete"], ["datasets", "delete"]):
+    if args[:2] == ["kernels", "delete"]:
+        st["pushed"] = False
     print("deleted")
 save()
