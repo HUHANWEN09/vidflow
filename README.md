@@ -18,7 +18,7 @@
 需要 Python ≥ 3.9 和 `ffmpeg`/`ffprobe`（在 PATH 里）。
 
 ```bash
-git clone <本仓库地址> && cd vidflow
+git clone https://github.com/HUHANWEN09/vidflow.git && cd vidflow
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .            # 装好后直接用 `vidflow ...`
 # 或者不安装：在仓库根目录用 `python3 -m vidflow ...`（需要已装 numpy）
