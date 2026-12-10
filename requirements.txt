@@ -1,0 +1,3 @@
+numpy>=1.22
+# External programs (not pip packages): ffmpeg and ffprobe on PATH.
+# Only for `vidflow cloud-voice`: the official Kaggle command line, `pip install kaggle`.

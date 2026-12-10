@@ -1,0 +1,10 @@
+{
+  "duration": 4,
+  "events": [
+    {"t": 0.20, "kind": "tok", "gain": 0.9},
+    {"t": 0.80, "kind": "click", "pan": -0.4},
+    {"t": 1.40, "kind": "ding", "pitch": 1.0, "gain": 0.7},
+    {"t": 2.10, "kind": "thud", "weight": 1.0},
+    {"t": 2.80, "kind": "pop", "pan": 0.5}
+  ]
+}
