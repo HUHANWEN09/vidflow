@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.1.3 (2026-12-10)
+- Docs only: record the real-GPU attempts honestly (3 submissions in 2 time slots, all stayed QUEUED 90+ minutes; cloud script still unverified on a real GPU). No code changes.
+
 ## v0.1.2 (2026-12-10)
 Found by running v0.1.1 from a clean environment.
 - cloud-voice: transient network/proxy errors are retried instead of being treated as a failed run (also for upload calls); strict parsing of kernel status; clear message when GPU session slots are full; a queued kernel is deleted when a run is abandoned or exceeds `--max-queue-minutes` (default 90); a leftover queued kernel from an earlier run is removed before submitting; GPU type defaults to `NvidiaTeslaT4` (`--accelerator`).

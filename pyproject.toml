@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vidflow"
-version = "0.1.2"
+version = "0.1.3"
 description = "Small, dependency-light tools for making short videos: pause splicing, cut scan, video QA, foley, background music, metadata cleanup, cloud voice-over."
 readme = "README.md"
 requires-python = ">=3.9"
