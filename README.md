@@ -1,7 +1,7 @@
 # vidflow
 
 做短视频用的一组小工具，**只依赖 numpy 和 ffmpeg**，命令行一个入口：`vidflow <工具>`。
-版本 v0.1.0 · MIT 许可证 · [English summary below](#english-summary)
+版本 v0.1.4 · MIT 许可证 · [English summary below](#english-summary)
 
 | 工具 | 干什么 | 本机能跑 |
 |---|---|---|
@@ -11,7 +11,7 @@
 | `foley` | 代码合成拟音（22 种物理动作声：纸撕、落地、咔哒、叮、碎裂…），固定种子，同一事件表永远出同一段声音，无任何外部采样 | ✅ 秒级 |
 | `bgm` | 代码生成配乐铺底（3 种风格、5 个调），全程铺底不断档，同时输出精确到毫秒的拍点表 | ✅ 秒级 |
 | `clean` | 无损清理 MP4/MOV/M4V 里**可写的**容器和轨道标签，核对媒体流未变、可完整解码后才输出 | ✅ 秒级 |
-| `cloud-voice` | 用**你本人的声音**、在**你自己的 Kaggle 账号**的 GPU 上生成配音 | ⚠️ 需自备 Kaggle，见下 |
+| `cloud-voice` | 用**你本人的声音**、在**你自己的 Kaggle 账号**的 GPU 上生成配音 | ⚠️ 需自备已完成手机验证的 Kaggle，见下 |
 
 ## 安装
 
@@ -93,7 +93,7 @@ vidflow clean in.mp4 --in-place        # 全部核对通过后才原子覆盖
 > **先说清楚：**
 > 1. 参考音必须是**你本人**的声音，且由你本人同意。不要克隆、模仿别人的声音，不要用它冒充他人或做欺骗性内容。工具会要求你在终端里**亲自**输入确认语句才会建档案；AI 助手不应替你声明。本仓库不带任何预置声音。
 > 2. Kaggle 是第三方服务：你需要**自己**注册账号、自己完成验证、**自己阅读并同意** Kaggle 的服务条款和使用规则；免费额度、GPU 类型、是否需要手机验证等都由 Kaggle 决定，可能随时变化。本工具只用你自己的**一个**账号，不提供也不支持换号或多账号轮换。
-> 3. 云端脚本（`vidflow/cloud_voice/kernel_run.py`）**尚未**在真实 GPU 上完整跑通：本机编排逻辑用假 `kaggle` 命令回放验证过，真实提交在 2026-12-10 的两次尝试都卡在 Kaggle 免费队列里（见下「实测记录」），没有开跑。第一次请用一两句话的短文案试跑，并先 `--dry-run`。
+> 3. **Kaggle 账号必须先在 Settings 里完成手机验证**，否则用不了 GPU 和联网，任务可能一直停在 `QUEUED`。开跑前也先确认本周还有 GPU 额度。第一次请用一两句话的短文案试跑，并先 `--dry-run`。
 > 4. 模型是公开的 [VoxCPM](https://github.com/OpenBMB/VoxCPM)（`openbmb/VoxCPM2`，代码许可证 Apache-2.0），它的模型权重许可、使用限制请你自己到官方页面确认。
 
 准备：
@@ -127,10 +127,18 @@ vidflow cloud-voice run --profile voice_profile.json --script script.txt --outpu
 - **没有自动识别比对**：请自己完整听一遍，重点听多音字（重、还、长、行、发、数、得、了……）和数字；有歧义就换个说法重配，不要靠后期补单句。
 - 参考音档案和声明文件（`voice_profile.json`、`*.reference.wav`）已在 `.gitignore` 里，不要提交到公开仓库。
 
-### 实测记录（cloud-voice）
-- 2026-12-10：在一个全新的 Python 3.15 虚拟环境里，用同一个 Kaggle 账号、一次只提交 1 个任务，分两个时段共提交 3 次（太平洋时间 03:05、04:48 和傍晚 19:47；后两次指定 `NvidiaTeslaT4`），任务状态始终是 `QUEUED`，每次都排队 90 分钟以上仍没开跑（第 1 次约 1 小时 45 分钟后被我主动删除，后两次到 90 分钟上限被工具放弃并删除），账号下没有别的任务占名额。没有拿到 GPU 型号和生成耗时，**云端脚本仍未在真实 GPU 上验证**。原因不明（可能是免费队列拥堵，也可能和该账号的 GPU 周额度有关），建议你先在自己的 Kaggle 账号页面确认还有 GPU 额度。
-- Kaggle 免费队列高峰可能排队很久，建议错峰；排队不是报错，别重复提交，也别换号。
-- 这次实测暴露并已修复的问题：本机代理偶发断线会被误判成云端失败（现在自动重试）；`pip install kaggle` 在新环境里缺 `six`（现在有 `.[cloud]` 额外依赖）；排队超限后会删除排队任务，不占 GPU 名额。
+### 实测记录（cloud-voice，2026-12-11）
+在全新的 Python 3.15 虚拟环境里，用一个已完成手机验证、有 GPU 周额度的账号真实跑通：
+
+| 任务 | GPU | 排队 | 云端运行 | 其中装模型 + 生成 | 端到端 | 成品 |
+|---|---|---|---|---|---|---|
+| 中文 3 句 | Kaggle T4（见下） | 不到 22 秒 | 约 2.7 分钟 | 88.5 秒 | 249 秒 | 6.28 秒，48 kHz 单声道 |
+| 英文 2 句 | Tesla T4 | 约 12 分钟 | 约 2.7 分钟 | 89.8 秒 | 971 秒 | 6.06 秒，48 kHz 单声道 |
+
+- 中文那次的脚本版本还没记录 GPU 型号（两次都指定 `NvidiaTeslaT4`）；现在成品旁的 `.json` 会写 `gpu` 和耗时。
+- 脚本跑完任务状态变为 `COMPLETE`，批处理会话随即结束、不空转；`--cleanup` 之后账号里没有残留的任务和数据集。
+- 识别比对（另外用云端 faster-whisper small 单独做的，**不是** vidflow 自带功能）：中文按无声调拼音比 27 字差 0，英文 16 词差 0。声调和听感机器查不出来（识别结果里「要」写成了同音的「腰」），仍要自己听。样本很短，长文案没有实测。
+- **排队时间由 Kaggle 决定**：此前一天在另一个账号上 3 次提交（分两个时段）都排队 90 分钟以上没开跑，原因没查清。任务一直 `QUEUED` 时，先检查自己账号的手机验证和 GPU 周额度、换个时段再试；不要重复提交，也不要靠换号来绕。
 
 ## 目录结构
 ```
@@ -155,7 +163,7 @@ tests/              冒烟测试（含假 kaggle 命令）
 - `foley` – 22 code-synthesised sound effects, deterministic, no samples.
 - `bgm` – deterministic code-generated background music with a continuous pad and a beat grid JSON.
 - `clean` – lossless removal of writable container/track metadata tags from MP4/MOV/M4V, verified (streams identical, full decode) before output. It does not touch visible watermarks and makes no claim about invisible markers or how any platform identifies a file.
-- `cloud-voice` – voice-over in **your own voice** on **your own Kaggle account's** GPU. You must register with Kaggle yourself and accept its terms; the reference audio must be your own voice and you must personally confirm consent in the terminal. One account only, no rotation. The cloud script has **not** been verified end-to-end on a real GPU (three submissions in two time slots on 2026-12-10 stayed in Kaggle's free queue for 90+ minutes; free-queue peaks can be long, so try off-peak) – start with a one-sentence script and `--dry-run`. There is no automatic transcript check; listen to the result yourself.
+- `cloud-voice` – voice-over in **your own voice** on **your own Kaggle account's** GPU. You must register with Kaggle yourself and accept its terms; the reference audio must be your own voice and you must personally confirm consent in the terminal. One account only, no rotation. The cloud script was verified on a real Kaggle Tesla T4 on 2026-12-11 (short Chinese and English scripts, about 3 minutes of cloud run time each; queueing took from seconds to 12 minutes). Your Kaggle account must be phone-verified (Settings), otherwise GPU jobs may stay queued – start with a one-sentence script and `--dry-run`. There is no automatic transcript check; listen to the result yourself.
 
 ```bash
 pip install -e .

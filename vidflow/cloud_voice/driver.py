@@ -2,7 +2,7 @@
 
 流程：init（本人声明）→ run（分句 → 上传私密数据集 → 提交 GPU 脚本 → 等待 → 取回 → 核对运行编号 → 写出成品）。
 只用你自己的一个 Kaggle 账号；不换号、不轮换、不开浏览器，全部通过官方 ``kaggle`` 命令行。
-**重要：云端脚本的 GPU 路径在本仓库发布时没有在真实 GPU 上验证过，首次使用请先用短文案试跑。**
+Kaggle 账号必须先在 Settings 完成手机验证，否则用不了 GPU，任务可能一直排队。首次使用请先用短文案试跑。
 """
 import hashlib
 import json
@@ -248,7 +248,7 @@ def wait_kernel(kg, kn, args):
             waited = (time.time() - queued_since) / 60
             if waited >= 10 * (warned_q + 1):
                 warned_q += 1
-                say(f"已在 Kaggle GPU 队列里排了 {waited:.0f} 分钟（Kaggle 决定何时开跑；不要重复提交、不要换号）")
+                say(f"已在 Kaggle GPU 队列里排了 {waited:.0f} 分钟（不要重复提交、不要换号；请确认账号已做手机验证、本周还有 GPU 额度）")
             if waited > args.max_queue_minutes:
                 raise Fail(f"排队超过 {args.max_queue_minutes} 分钟，已放弃（会删除排队中的云端任务）/ queue limit exceeded")
         else:
@@ -301,8 +301,10 @@ def cmd_run(args):
             return 0
         got = run_cloud(Kaggle(user), user, job, jdir, kdir, work, args)
         shutil.copy(got / "out" / "result.wav", output)
+        summary = json.loads((got / "out/summary.json").read_text(encoding="utf-8"))
         rec = {**plan, "status": "ok", "audio_sha256": sha256_file(output),
-               "duration": json.loads((got / "out/summary.json").read_text(encoding="utf-8")).get("duration"),
+               "duration": summary.get("duration"), "gpu": summary.get("gpu"),
+               "model_load_and_generate_seconds": summary.get("seconds"),
                "note": "没有自动识别比对：请自己完整听一遍，重点听多音字和数字 / not auto-verified: listen to it yourself"}
         output.with_suffix(".json").write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(rec, ensure_ascii=False, indent=2))

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.4 (2026-12-11)
+- cloud-voice verified end to end on a real Kaggle GPU (Tesla T4): short Chinese and English scripts, about 3 minutes of cloud run time each; an external transcript check found 0 differences.
+- The result's `.json` now records `gpu` and the model-load + generation seconds.
+- Docs and queue message: your Kaggle account must be phone-verified (Settings) and have GPU quota, otherwise jobs may stay queued.
+
 ## v0.1.3 (2026-12-10)
 - Docs only: record the real-GPU attempts honestly (3 submissions in 2 time slots, all stayed QUEUED 90+ minutes; cloud script still unverified on a real GPU). No code changes.
 

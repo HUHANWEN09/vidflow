@@ -32,6 +32,9 @@ try:
     import soundfile as sf
     from voxcpm import VoxCPM
 
+    import torch
+    summary["gpu"] = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
+    print("gpu:", summary["gpu"], flush=True)
     t0 = time.time()
     model = VoxCPM.from_pretrained(job["model"], load_denoiser=False, optimize=False)
     rate = model.tts_model.sample_rate
